@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+<meta name="referrer" content="no-referrer" />
+<title>Private Preview</title>
+<style id="gateStyle">
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #080a0e; color: #e2e8f0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  }
+  .gate-wrap {
+    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .gate-box {
+    width: 100%; max-width: 410px; background: #10141d; border: 1px solid #232b3a;
+    border-radius: 14px; padding: 28px 26px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  }
+  .gate-tag {
+    display: inline-block; font: 600 10.5px/1 monospace; letter-spacing: 0.08em;
+    color: #f97316; background: rgba(249,115,22,0.12); border: 1px solid rgba(249,115,22,0.3);
+    padding: 4px 8px; border-radius: 999px; margin-bottom: 14px;
+  }
+  .gate-box h1 { margin: 0 0 8px; font-size: 18px; font-weight: 700; }
+  .gate-box p { margin: 0 0 18px; font-size: 13px; color: #8c99ad; line-height: 1.6; }
+  .gate-form { display: flex; gap: 8px; }
+  .gate-input {
+    flex: 1; background: #090c12; border: 1px solid #283244; border-radius: 8px;
+    color: #f1f5f9; padding: 9px 11px; font: 500 12.5px/1.2 monospace;
+  }
+  .gate-input:focus { outline: none; border-color: #f97316; }
+  .gate-btn {
+    background: #ea580c; color: #fff; border: 0; border-radius: 8px;
+    padding: 0 15px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .gate-err { margin-top: 10px; font-size: 12px; color: #f87171; display: none; }
+</style>
+</head>
+<body>
+<div class="gate-wrap" id="vaultGate">
+  <div class="gate-box">
+    <span class="gate-tag">AES-256-GCM PROTECTED</span>
+    <h1 id="gateTitle">正在验证访问链接…</h1>
+    <p id="gateDesc">此静态预览站已启用端到端加密隐藏，仅凭完整授权链接（含密钥片段）可在浏览器本地解密浏览。</p>
+    <form class="gate-form" id="gateForm" style="display:none;">
+      <input class="gate-input" id="gateInput" type="password" placeholder="粘贴访问密钥或完整链接..." autocomplete="off" />
+      <button class="gate-btn" type="submit">解锁</button>
+    </form>
+    <div class="gate-err" id="gateErr">密钥无效或链接不完整，请核对完整分享链接。</div>
+  </div>
+</div>
+<div id="vaultApp" style="display:none;"></div>
+<script>
+const SESSION_KEY = "m03_vault_k_v1";
+
+function b64urlToBytes(str) {
+  let s = String(str || "").trim();
+  const hashIdx = s.indexOf("#");
+  if (hashIdx >= 0) s = s.slice(hashIdx + 1);
+  if (s.startsWith("k=")) s = s.slice(2);
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return { rawToken: str.replace(/^.*#(?:k=)?/, ""), bytes: out };
+}
+
+function bytesToB64DataUri(u8, mime) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < u8.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+  }
+  return "data:" + mime + ";base64," + btoa(binary);
+}
+
+async function importVaultKey(tokenStr) {
+  const { rawToken, bytes } = b64urlToBytes(tokenStr);
+  if (bytes.length !== 32) throw new Error("Invalid key length");
+  const cryptoKey = await crypto.subtle.importKey("raw", bytes, { name: "AES-GCM" }, false, ["decrypt"]);
+  return { rawToken, cryptoKey };
+}
+
+async function fetchDecryptBytes(relUrl, cryptoKey) {
+  const res = await fetch(relUrl, { cache: "force-cache" });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const iv = buf.slice(0, 12);
+  const body = buf.slice(12);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cryptoKey, body);
+  return new Uint8Array(plain);
+}
+
+async function fetchDecryptJson(relUrl, cryptoKey) {
+  const bytes = await fetchDecryptBytes(relUrl, cryptoKey);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function resolveCandidateToken() {
+  const h = (location.hash || "").replace(/^#/, "");
+  if (h) {
+    const t = h.startsWith("k=") ? h.slice(2) : h;
+    if (t.length >= 40) return t;
+  }
+  return sessionStorage.getItem(SESSION_KEY) || "";
+}
+
+function promptManualUnlock(showErr) {
+  document.getElementById("gateTitle").textContent = "受保护的静态预览";
+  document.getElementById("gateForm").style.display = "flex";
+  document.getElementById("gateErr").style.display = showErr ? "block" : "none";
+}
+
+
+async function bootWithToken(tok) {
+  const { rawToken, cryptoKey } = await importVaultKey(tok);
+  const payload = await fetchDecryptJson("./payload/portal.bin", cryptoKey);
+  sessionStorage.setItem(SESSION_KEY, rawToken);
+  if (!location.hash) history.replaceState(null, "", "#k=" + rawToken);
+
+  const st = document.createElement("style");
+  st.textContent = payload.css;
+  document.head.appendChild(st);
+  document.title = payload.title;
+
+  const app = document.getElementById("vaultApp");
+  app.innerHTML = payload.html;
+  document.getElementById("vaultGate").style.display = "none";
+  app.style.display = "block";
+
+  // Attach hash token to workbench links so opening in new tab also works seamlessly
+  app.querySelectorAll("a[data-vault-link]").forEach((a) => {
+    const base = a.getAttribute("href").split("#")[0];
+    a.setAttribute("href", base + "#k=" + rawToken);
+  });
+
+  // Decrypt cover images concurrently
+  const imgs = Array.from(app.querySelectorAll("img[data-cover-bin]"));
+  await Promise.all(imgs.map(async (img) => {
+    const binPath = img.getAttribute("data-cover-bin");
+    const u8 = await fetchDecryptBytes(binPath, cryptoKey);
+    img.src = bytesToB64DataUri(u8, "image/jpeg");
+  }));
+}
+
+
+document.getElementById("gateForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const val = document.getElementById("gateInput").value.trim();
+  if (!val) return;
+  try {
+    await bootWithToken(val);
+  } catch {
+    promptManualUnlock(true);
+  }
+});
+
+(async () => {
+  const tok = resolveCandidateToken();
+  if (!tok) {
+    promptManualUnlock(false);
+    return;
+  }
+  try {
+    await bootWithToken(tok);
+  } catch {
+    sessionStorage.removeItem(SESSION_KEY);
+    promptManualUnlock(true);
+  }
+})();
+</script>
+</body>
+</html>
