@@ -10,42 +10,48 @@
   * { box-sizing: border-box; }
   html, body {
     margin: 0; padding: 0; width: 100%; height: 100%;
-    background: #080a0e; color: #e2e8f0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --panel: #fff; --desk: #f5f6f8; --dot: #dfe2e7; --ink: #18191b; --muted: #696f79;
+    --line: #e6e8ec; --control: #f4f5f7; --outline: #4b8df7; --shadow: #131a2a1f;
+    background: radial-gradient(var(--dot) 0.8px, transparent 1px) center / 18px 18px var(--desk);
+    color: var(--ink);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
   }
-  .gate-wrap {
-    min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+  @media (prefers-color-scheme: dark) {
+    html, body {
+      --panel: #191b1e; --desk: #0f1012; --dot: #26282c; --ink: #f5f6f8; --muted: #acb2bc;
+      --line: #323539; --control: #24272b; --outline: #79acff; --shadow: #0006;
+    }
   }
+  .gate-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
   .gate-box {
-    width: 100%; max-width: 410px; background: #10141d; border: 1px solid #232b3a;
-    border-radius: 14px; padding: 28px 26px; box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 26px; box-shadow: 0 12px 32px var(--shadow);
   }
   .gate-tag {
-    display: inline-block; font: 600 10.5px/1 monospace; letter-spacing: 0.08em;
-    color: #f97316; background: rgba(249,115,22,0.12); border: 1px solid rgba(249,115,22,0.3);
-    padding: 4px 8px; border-radius: 999px; margin-bottom: 14px;
+    display: inline-block; font: 600 11px/1 ui-monospace, monospace;
+    color: #1762cf; background: #edf4ff; padding: 4px 8px; border-radius: 6px; margin-bottom: 12px;
   }
-  .gate-box h1 { margin: 0 0 8px; font-size: 18px; font-weight: 700; }
-  .gate-box p { margin: 0 0 18px; font-size: 13px; color: #8c99ad; line-height: 1.6; }
+  .gate-box h1 { margin: 0 0 8px; font-size: 17px; font-weight: 650; }
+  .gate-box p { margin: 0 0 16px; font-size: 13px; color: var(--muted); line-height: 1.6; }
   .gate-form { display: flex; gap: 8px; }
   .gate-input {
-    flex: 1; background: #090c12; border: 1px solid #283244; border-radius: 8px;
-    color: #f1f5f9; padding: 9px 11px; font: 500 12.5px/1.2 monospace;
+    flex: 1; background: var(--control); border: 0; border-radius: 8px;
+    color: var(--ink); padding: 0 11px; height: 37px; font-size: 13px;
   }
-  .gate-input:focus { outline: none; border-color: #f97316; }
+  .gate-input:focus { outline: 2px solid var(--outline); outline-offset: 1px; }
   .gate-btn {
-    background: #ea580c; color: #fff; border: 0; border-radius: 8px;
-    padding: 0 15px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    background: var(--ink); color: var(--panel); border: 0; border-radius: 9px;
+    padding: 0 16px; height: 37px; font-size: 13px; font-weight: 600; cursor: pointer;
   }
-  .gate-err { margin-top: 10px; font-size: 12px; color: #f87171; display: none; }
+  .gate-err { margin-top: 10px; font-size: 12px; color: #e04c42; display: none; }
 </style>
 </head>
 <body>
 <div class="gate-wrap" id="vaultGate">
   <div class="gate-box">
-    <span class="gate-tag">AES-256-GCM PROTECTED</span>
+    <span class="gate-tag">PROTECTED LINK</span>
     <h1 id="gateTitle">正在验证访问链接…</h1>
-    <p id="gateDesc">此静态预览站已启用端到端加密隐藏，仅凭完整授权链接（含密钥片段）可在浏览器本地解密浏览。</p>
+    <p id="gateDesc">此静态预览站已启用端到端加密隐藏，仅凭完整授权链接可在浏览器本地解密浏览。</p>
     <form class="gate-form" id="gateForm" style="display:none;">
       <input class="gate-input" id="gateInput" type="password" placeholder="粘贴访问密钥或完整链接..." autocomplete="off" />
       <button class="gate-btn" type="submit">解锁</button>
@@ -128,7 +134,6 @@ async function bootWithToken(tok) {
   sessionStorage.setItem(SESSION_KEY, rawToken);
   if (!location.hash) history.replaceState(null, "", location.pathname + location.search + "#k=" + rawToken);
 
-  // Inject Studio Workbench UI & CSS
   const st = document.createElement("style");
   st.textContent = suiteDoc.studioCss;
   document.head.appendChild(st);
@@ -143,7 +148,6 @@ async function bootWithToken(tok) {
   const backBtn = app.querySelector("a.back-portal-link");
   if (backBtn) backBtn.setAttribute("href", "./index.html#k=" + rawToken);
 
-  // Boot Studio interactive logic with on-demand AES-GCM card media hydration
   window.__VAULT_CTX__ = { cryptoKey, sharedFontCss: fontsDoc.fontCss, rawToken };
   const runner = new Function("CARDS", "VAULT_CTX", suiteDoc.studioRuntimeJs);
   runner(suiteDoc.cards, window.__VAULT_CTX__);
